@@ -1,4 +1,4 @@
-const CACHE_NAME = "francja-2026-v1";
+const CACHE_NAME = "francja-2026-v4";
 const STATIC_ASSETS = [
   "/",
   "/manifest.json",
@@ -22,14 +22,22 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  const isTicket = url.pathname.startsWith("/tickets/");
+
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(event.request);
+      if (isTicket && cached) return cached;
+
+      try {
+        const response = await fetch(event.request);
+        cache.put(event.request, response.clone());
         return response;
-      });
+      } catch {
+        if (cached) return cached;
+        throw new Error("Offline and no cached response available.");
+      }
     }),
   );
 });

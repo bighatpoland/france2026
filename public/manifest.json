@@ -4,8 +4,8 @@
   "description": "Mobilny pilot wyjazdu: plan, bilety, przejazdy i alerty.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f0e8",
-  "theme_color": "#23352a",
+  "background_color": "#f5f7fb",
+  "theme_color": "#f5f7fb",
   "icons": [
     {
       "src": "/icon.svg",

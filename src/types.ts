@@ -49,6 +49,7 @@ export type TripEvent = {
   status: EventStatus;
   fixed: boolean;
   participants: string[];
+  responsiblePersonId?: string;
   notes?: string;
   lastEntryTime?: string;
   openingWindow?: string;

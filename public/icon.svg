@@ -1,5 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#23352a"/>
-  <path d="M128 354c58-92 113-155 164-189 31-21 61-31 92-31-17 32-44 65-80 99 37 6 68 23 94 51-63 18-125 21-186 9-31 26-59 55-84 88l-21-27Z" fill="#f4f0e8"/>
-  <circle cx="170" cy="158" r="38" fill="#dca62a"/>
+  <defs>
+    <linearGradient id="bg" x1="80" y1="48" x2="432" y2="464" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#C8B6FF"/>
+      <stop offset="0.52" stop-color="#9B72F2"/>
+      <stop offset="1" stop-color="#007AFF"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="128" y1="88" x2="384" y2="424" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.86"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.42"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M104 332c52-70 100-118 145-144 38-22 79-30 122-25-20 31-49 62-87 92 43 3 78 16 105 39-61 23-120 27-176 13-30 21-58 48-84 79l-25-54Z" fill="url(#glass)" stroke="#FFFFFF" stroke-opacity="0.54" stroke-width="8"/>
+  <circle cx="154" cy="150" r="42" fill="#FFFFFF" fill-opacity="0.76"/>
+  <circle cx="154" cy="150" r="24" fill="#FFCC00"/>
+  <path d="M96 420h320" stroke="#FFFFFF" stroke-opacity="0.62" stroke-width="22" stroke-linecap="round"/>
 </svg>

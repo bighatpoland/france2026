@@ -12,9 +12,9 @@ export const tripDays = [
 ];
 
 export const seedPeople: Person[] = [
-  { id: "konstancja", name: "Konstancja", runs: true, drinksWine: true, color: "#2f6f4f" },
-  { id: "karolina", name: "Karolina", runs: true, drinksWine: true, color: "#b95f3b" },
-  { id: "patrycja", name: "Patrycja", runs: false, drinksWine: false, color: "#4e6b8f" },
+  { id: "karolina", name: "Karolina", runs: true, drinksWine: true, color: "#ff2d85" },
+  { id: "konstancja", name: "Konstancja", runs: true, drinksWine: true, color: "#9b72f2" },
+  { id: "patrycja", name: "Patrycja", runs: false, drinksWine: false, color: "#34c759" },
 ];
 
 export const seedEvents: TripEvent[] = [
@@ -30,6 +30,7 @@ export const seedEvents: TripEvent[] = [
     status: "fixed",
     fixed: true,
     participants: ["konstancja", "karolina", "patrycja"],
+    responsiblePersonId: "patrycja",
     notes: "Karo przylot 14:30, odbior auta na lotnisku.",
     attachments: [],
   },

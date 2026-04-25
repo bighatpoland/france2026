@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, CSSProperties } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -23,15 +23,13 @@ import {
   Lock,
   Map,
   MapPin,
-  Plane,
   Plus,
   Route,
   Ticket,
   UserRound,
   Users,
-  Wine,
 } from "lucide-react";
-import { seedEvents, tripDays } from "@/data/seed";
+import { tripDays } from "@/data/seed";
 import {
   buildAlerts,
   eventHasTicket,
@@ -50,6 +48,8 @@ type Props = {
   people: Person[];
   travelLegs: TravelLeg[];
 };
+
+type PersonColorStyle = CSSProperties & Record<"--person-color", string>;
 
 const navItems: Array<{ id: ViewId; label: string; icon: ComponentType<{ size?: number }> }> = [
   { id: "today", label: "Dzisiaj", icon: Clock3 },
@@ -76,6 +76,7 @@ export function TripPilot({ initialEvents, people, travelLegs }: Props) {
   const [events, setEvents] = useState(initialEvents);
   const [view, setView] = useState<ViewId>("today");
   const [selectedDate, setSelectedDate] = useState("2026-05-14");
+  const [participantSort, setParticipantSort] = useState("all");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -86,9 +87,9 @@ export function TripPilot({ initialEvents, people, travelLegs }: Props) {
 
   useEffect(() => {
     readEventsOffline().then((stored) => {
-      if (stored?.length) setEvents(stored);
+      if (stored?.length) setEvents(mergeSeedMetadata(stored, initialEvents));
     });
-  }, []);
+  }, [initialEvents]);
 
   useEffect(() => {
     saveEventsOffline(events).catch(() => undefined);
@@ -101,7 +102,7 @@ export function TripPilot({ initialEvents, people, travelLegs }: Props) {
   }, []);
 
   const alerts = useMemo(() => buildAlerts(events, people, travelLegs), [events, people, travelLegs]);
-  const selectedDayEvents = eventsForDay(events, selectedDate);
+  const selectedDayEvents = prioritizeByParticipant(eventsForDay(events, selectedDate), participantSort);
 
   function handleDragStart(event: DragStartEvent) {
     setActiveId(String(event.active.id));
@@ -157,6 +158,8 @@ export function TripPilot({ initialEvents, people, travelLegs }: Props) {
           date={selectedDate}
           setDate={setSelectedDate}
           travelLegs={travelLegs}
+          participantSort={participantSort}
+          setParticipantSort={setParticipantSort}
         />
       )}
 
@@ -169,6 +172,8 @@ export function TripPilot({ initialEvents, people, travelLegs }: Props) {
             activeId={activeId}
             selectedDate={selectedDate}
             setSelectedDate={setSelectedDate}
+            participantSort={participantSort}
+            setParticipantSort={setParticipantSort}
           />
         </DndContext>
       )}
@@ -231,6 +236,8 @@ function TodayView({
   date,
   setDate,
   travelLegs,
+  participantSort,
+  setParticipantSort,
 }: {
   events: TripEvent[];
   allEvents: TripEvent[];
@@ -239,10 +246,13 @@ function TodayView({
   date: string;
   setDate: (date: string) => void;
   travelLegs: TravelLeg[];
+  participantSort: string;
+  setParticipantSort: (personId: string) => void;
 }) {
   return (
     <section className="view">
       <DaySelector selectedDate={date} setSelectedDate={setDate} />
+      <ParticipantSort people={people} value={participantSort} onChange={setParticipantSort} />
       <div className="today-grid">
         <section className="panel primary-panel">
           <div className="panel-heading">
@@ -286,6 +296,8 @@ function PlanView({
   activeId,
   selectedDate,
   setSelectedDate,
+  participantSort,
+  setParticipantSort,
 }: {
   events: TripEvent[];
   people: Person[];
@@ -293,6 +305,8 @@ function PlanView({
   activeId: string | null;
   selectedDate: string;
   setSelectedDate: (date: string) => void;
+  participantSort: string;
+  setParticipantSort: (personId: string) => void;
 }) {
   return (
     <section className="view">
@@ -303,12 +317,13 @@ function PlanView({
         </div>
         <span className="legend"><Lock size={15} /> fixed = bilet/godzina</span>
       </div>
+      <ParticipantSort people={people} value={participantSort} onChange={setParticipantSort} />
       <div className="week-board">
         {tripDays.map((day) => (
           <DayColumn
             key={day.date}
             day={day}
-            events={eventsForDay(events, day.date)}
+            events={prioritizeByParticipant(eventsForDay(events, day.date), participantSort)}
             people={people}
             travelLegs={travelLegs}
             activeId={activeId}
@@ -393,6 +408,8 @@ function EventCard({ event, people, compact }: { event: TripEvent; people: Perso
 }
 
 function CardContent({ event, people, compact }: { event: TripEvent; people: Person[]; compact: boolean }) {
+  const responsiblePerson = people.find((person) => person.id === event.responsiblePersonId);
+
   return (
     <>
       <div className="card-topline">
@@ -405,12 +422,68 @@ function CardContent({ event, people, compact }: { event: TripEvent; people: Per
         {event.locationName && <span><MapPin size={14} /> {event.locationName}</span>}
       </div>
       {!compact && event.notes && <p className="notes">{event.notes}</p>}
-      {!compact && <p className="muted"><UserRound size={14} /> {participantNames(event, people)}</p>}
+      <ParticipantBadges event={event} people={people} compact={compact} />
+      {responsiblePerson && <ResponsibleBadge person={responsiblePerson} compact={compact} />}
       <div className="card-footer">
         <span className={`status ${event.status}`}>{event.status}</span>
         {eventHasTicket(event) && <span className="ticket-mark"><FileText size={14} /> bilet</span>}
       </div>
     </>
+  );
+}
+
+function ResponsibleBadge({ person, compact }: { person: Person; compact: boolean }) {
+  return (
+    <div className={`responsible-badge ${compact ? "compact" : ""}`} style={personColorStyle(person.color)}>
+      <span>Odpowiedzialna</span>
+      <strong>{person.name}</strong>
+    </div>
+  );
+}
+
+function ParticipantBadges({ event, people, compact }: { event: TripEvent; people: Person[]; compact: boolean }) {
+  const participants = people.filter((person) => event.participants.includes(person.id));
+
+  return (
+    <div className={`participant-badges ${compact ? "compact" : ""}`} aria-label={`Uczestniczki: ${participantNames(event, people)}`}>
+      {!compact && <UserRound size={14} />}
+      {participants.map((person) => (
+        <span key={person.id} className="participant-badge" style={personColorStyle(person.color)}>
+          <span aria-hidden="true">{person.name.slice(0, 1)}</span>
+          <strong>{person.name}</strong>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ParticipantSort({
+  people,
+  value,
+  onChange,
+}: {
+  people: Person[];
+  value: string;
+  onChange: (personId: string) => void;
+}) {
+  return (
+    <div className="participant-sort" aria-label="Sortuj wydarzenia po uczestniczce">
+      <span>Sortuj po:</span>
+      <button className={value === "all" ? "active" : ""} onClick={() => onChange("all")}>
+        Wszystkie
+      </button>
+      {people.map((person) => (
+        <button
+          key={person.id}
+          className={value === person.id ? "active" : ""}
+          onClick={() => onChange(person.id)}
+          style={personColorStyle(person.color)}
+          aria-label={`Sortuj wydarzenia: ${person.name}`}
+        >
+          {person.name}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -576,4 +649,29 @@ function SmallLeg({ leg }: { leg: TravelLeg }) {
 function labelForDate(date: string) {
   const day = tripDays.find((item) => item.date === date);
   return day ? `${day.label} (${day.weekday})` : date;
+}
+
+function prioritizeByParticipant(events: TripEvent[], personId: string) {
+  if (personId === "all") return events;
+
+  return [...events].sort((a, b) => {
+    const aMatch = a.participants.includes(personId) ? 0 : 1;
+    const bMatch = b.participants.includes(personId) ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return 0;
+  });
+}
+
+function personColorStyle(color: string): PersonColorStyle {
+  return { "--person-color": color };
+}
+
+function mergeSeedMetadata(storedEvents: TripEvent[], seedEvents: TripEvent[]) {
+  return storedEvents.map((event) => {
+    const seedEvent = seedEvents.find((seed) => seed.id === event.id);
+    return {
+      ...event,
+      responsiblePersonId: event.responsiblePersonId || seedEvent?.responsiblePersonId,
+    };
+  });
 }
