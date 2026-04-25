@@ -102,7 +102,7 @@ export function TripPilot({ initialEvents, people, travelLegs }: Props) {
   }, []);
 
   const alerts = useMemo(() => buildAlerts(events, people, travelLegs), [events, people, travelLegs]);
-  const selectedDayEvents = prioritizeByParticipant(eventsForDay(events, selectedDate), participantSort);
+  const selectedDayEvents = eventsForParticipantView(eventsForDay(events, selectedDate), participantSort);
 
   function handleDragStart(event: DragStartEvent) {
     setActiveId(String(event.active.id));
@@ -319,18 +319,25 @@ function PlanView({
       </div>
       <ParticipantSort people={people} value={participantSort} onChange={setParticipantSort} />
       <div className="week-board">
-        {tripDays.map((day) => (
-          <DayColumn
-            key={day.date}
-            day={day}
-            events={prioritizeByParticipant(eventsForDay(events, day.date), participantSort)}
-            people={people}
-            travelLegs={travelLegs}
-            activeId={activeId}
-            selected={selectedDate === day.date}
-            onSelect={() => setSelectedDate(day.date)}
-          />
-        ))}
+        {tripDays.map((day) => {
+          const dayEvents = eventsForDay(events, day.date);
+          const visibleEvents = eventsForParticipantView(dayEvents, participantSort);
+          const focusPerson = people.find((person) => person.id === participantSort);
+          return (
+            <DayColumn
+              key={day.date}
+              day={day}
+              events={visibleEvents}
+              hiddenCount={dayEvents.length - visibleEvents.length}
+              focusPersonName={focusPerson?.name}
+              people={people}
+              travelLegs={travelLegs}
+              activeId={activeId}
+              selected={selectedDate === day.date}
+              onSelect={() => setSelectedDate(day.date)}
+            />
+          );
+        })}
       </div>
     </section>
   );
@@ -339,6 +346,8 @@ function PlanView({
 function DayColumn({
   day,
   events,
+  hiddenCount,
+  focusPersonName,
   people,
   travelLegs,
   activeId,
@@ -347,6 +356,8 @@ function DayColumn({
 }: {
   day: (typeof tripDays)[number];
   events: TripEvent[];
+  hiddenCount: number;
+  focusPersonName?: string;
   people: Person[];
   travelLegs: TravelLeg[];
   activeId: string | null;
@@ -361,6 +372,11 @@ function DayColumn({
         <span>{day.weekday}</span>
       </button>
       <div className="day-events">
+        {focusPersonName && hiddenCount > 0 && (
+          <p className="personal-filter-note">
+            {hiddenCount} ukryte poza planem: {focusPersonName}
+          </p>
+        )}
         {events.map((event, index) => {
           const next = events[index + 1];
           const leg = next ? getTravelLegForPair(travelLegs, event.id, next.id) : undefined;
@@ -371,6 +387,7 @@ function DayColumn({
             </div>
           );
         })}
+        {events.length === 0 && <p className="personal-filter-note">Brak punktow dla tego widoku.</p>}
       </div>
     </section>
   );
@@ -468,7 +485,7 @@ function ParticipantSort({
 }) {
   return (
     <div className="participant-sort" aria-label="Sortuj wydarzenia po uczestniczce">
-      <span>Sortuj po:</span>
+      <span>Widok osoby:</span>
       <button className={value === "all" ? "active" : ""} onClick={() => onChange("all")}>
         Wszystkie
       </button>
@@ -651,6 +668,20 @@ function labelForDate(date: string) {
   return day ? `${day.label} (${day.weekday})` : date;
 }
 
+function eventsForParticipantView(events: TripEvent[], personId: string) {
+  if (personId === "all") return events;
+
+  return prioritizeByParticipant(
+    events.filter((event) => eventBelongsInPersonView(event, personId)),
+    personId,
+  );
+}
+
+function eventBelongsInPersonView(event: TripEvent, personId: string) {
+  const sharedLogistics: TripEvent["type"][] = ["arrival", "lodging", "drive"];
+  return event.participants.includes(personId) || event.responsiblePersonId === personId || sharedLogistics.includes(event.type);
+}
+
 function prioritizeByParticipant(events: TripEvent[], personId: string) {
   if (personId === "all") return events;
 
@@ -667,11 +698,65 @@ function personColorStyle(color: string): PersonColorStyle {
 }
 
 function mergeSeedMetadata(storedEvents: TripEvent[], seedEvents: TripEvent[]) {
-  return storedEvents.map((event) => {
+  const merged = storedEvents.map((event) => {
     const seedEvent = seedEvents.find((seed) => seed.id === event.id);
+    if (
+      seedEvent &&
+      [
+        "lerne-start-10",
+        "lerne-lodging-night-10",
+        "lerne-start-11",
+        "tours-lodging",
+        "tours-start-12",
+        "tours-lodging-night-12",
+        "tours-start-13",
+        "le-vazereau",
+        "couly",
+        "petit-bondieu",
+        "lunch-transfer-chaumont",
+        "chaumont",
+        "blois-castle",
+        "blois-dinner",
+        "blois-lights",
+        "lodging-13-tbd",
+        "start-14-tbd",
+        "drive-14-chambord",
+        "fontainebleau-lodging",
+        "fontainebleau-start-15",
+        "airport-lodging-tbd",
+        "airport-start-16",
+        "flights-home",
+        "flight-patrycja-home",
+        "flight-konstancja-home",
+      ].includes(event.id)
+    ) {
+      return {
+        ...event,
+        title: seedEvent.title,
+        date: seedEvent.date,
+        startTime: seedEvent.startTime,
+        durationMinutes: seedEvent.durationMinutes,
+        locationName: seedEvent.locationName,
+        address: seedEvent.address,
+        status: seedEvent.status,
+        openingWindow: seedEvent.openingWindow,
+        notes: seedEvent.notes,
+        responsiblePersonId: event.responsiblePersonId || seedEvent.responsiblePersonId,
+        attachments: mergeAttachments(event.attachments, seedEvent.attachments),
+      };
+    }
+
     return {
       ...event,
       responsiblePersonId: event.responsiblePersonId || seedEvent?.responsiblePersonId,
     };
   });
+
+  const storedIds = new Set(merged.map((event) => event.id));
+  return [...merged, ...seedEvents.filter((event) => !storedIds.has(event.id))];
+}
+
+function mergeAttachments(current: TripEvent["attachments"], seed: TripEvent["attachments"]) {
+  const currentIds = new Set(current.map((attachment) => attachment.id));
+  return [...current, ...seed.filter((attachment) => !currentIds.has(attachment.id))];
 }

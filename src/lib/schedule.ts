@@ -45,7 +45,7 @@ export function buildAlerts(events: TripEvent[], people: Person[], legs: TravelL
       });
     }
 
-    if (event.id === "le-vazereau") {
+    if (event.id === "le-vazereau" && (event.date === "2026-05-10" || event.date === "2026-05-11")) {
       alerts.push({
         id: "le-vazereau-closed",
         eventId: event.id,

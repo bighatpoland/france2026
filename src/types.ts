@@ -14,6 +14,7 @@ export type EventStatus =
   | "fixed"
   | "booked"
   | "purchased"
+  | "to_buy"
   | "pending"
   | "optional"
   | "warning";
