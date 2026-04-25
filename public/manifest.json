@@ -1,0 +1,17 @@
+{
+  "name": "Francja 2026 Pilot",
+  "short_name": "Francja 2026",
+  "description": "Mobilny pilot wyjazdu: plan, bilety, przejazdy i alerty.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f0e8",
+  "theme_color": "#23352a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

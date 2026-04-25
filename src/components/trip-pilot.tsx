@@ -1,0 +1,579 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { ComponentType } from "react";
+import {
+  DndContext,
+  DragEndEvent,
+  DragStartEvent,
+  MouseSensor,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  AlertTriangle,
+  CalendarDays,
+  Car,
+  Clock3,
+  FileText,
+  Lock,
+  Map,
+  MapPin,
+  Plane,
+  Plus,
+  Route,
+  Ticket,
+  UserRound,
+  Users,
+  Wine,
+} from "lucide-react";
+import { seedEvents, tripDays } from "@/data/seed";
+import {
+  buildAlerts,
+  eventHasTicket,
+  eventsForDay,
+  formatMinutes,
+  getTravelLegForPair,
+  moveEvent,
+  participantNames,
+  sortEvents,
+} from "@/lib/schedule";
+import { readEventsOffline, saveEventsOffline } from "@/lib/storage";
+import type { Person, TravelLeg, TripAlert, TripEvent, ViewId } from "@/types";
+
+type Props = {
+  initialEvents: TripEvent[];
+  people: Person[];
+  travelLegs: TravelLeg[];
+};
+
+const navItems: Array<{ id: ViewId; label: string; icon: ComponentType<{ size?: number }> }> = [
+  { id: "today", label: "Dzisiaj", icon: Clock3 },
+  { id: "plan", label: "Plan", icon: CalendarDays },
+  { id: "tickets", label: "Bilety", icon: Ticket },
+  { id: "map", label: "Mapa", icon: Map },
+  { id: "people", label: "Osoby", icon: Users },
+];
+
+const typeLabel: Record<string, string> = {
+  arrival: "Przyjazd",
+  lodging: "Nocleg",
+  race: "Bieg",
+  castle: "Zamek",
+  wine: "Degustacja",
+  food: "Jedzenie",
+  drive: "Przejazd",
+  park: "Park",
+  flight: "Lot",
+  other: "Plan",
+};
+
+export function TripPilot({ initialEvents, people, travelLegs }: Props) {
+  const [events, setEvents] = useState(initialEvents);
+  const [view, setView] = useState<ViewId>("today");
+  const [selectedDate, setSelectedDate] = useState("2026-05-14");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
+  );
+
+  useEffect(() => {
+    readEventsOffline().then((stored) => {
+      if (stored?.length) setEvents(stored);
+    });
+  }, []);
+
+  useEffect(() => {
+    saveEventsOffline(events).catch(() => undefined);
+  }, [events]);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+  }, []);
+
+  const alerts = useMemo(() => buildAlerts(events, people, travelLegs), [events, people, travelLegs]);
+  const selectedDayEvents = eventsForDay(events, selectedDate);
+
+  function handleDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    setActiveId(null);
+    const eventId = String(event.active.id);
+    const moving = events.find((item) => item.id === eventId);
+    if (!moving) return;
+    if (moving.fixed) {
+      setToast("To wydarzenie ma bilet/godzine i jest wbite na sztywno.");
+      return;
+    }
+    const overId = event.over?.id ? String(event.over.id) : "";
+    if (!overId) return;
+
+    const overEvent = events.find((item) => item.id === overId);
+    const nextDate = overId.startsWith("day:") ? overId.replace("day:", "") : overEvent?.date;
+    if (!nextDate) return;
+
+    setEvents((current) => moveEvent(current, eventId, nextDate, overEvent?.id));
+    setSelectedDate(nextDate);
+    setToast(`${moving.title} przesuniete na ${labelForDate(nextDate)}.`);
+  }
+
+  return (
+    <main className="app-shell">
+      <header className="hero">
+        <div>
+          <p className="eyebrow">Francja 2026</p>
+          <h1>Pilot wyjazdu</h1>
+          <p className="hero-copy">Plan, bilety, przejazdy i rzeczy, ktorych nie warto ruszac.</p>
+        </div>
+        <div className="sync-card">
+          <span>Google Sheets</span>
+          <strong>Seed + offline cache</strong>
+        </div>
+      </header>
+
+      {toast && (
+        <button className="toast" onClick={() => setToast(null)}>
+          {toast}
+        </button>
+      )}
+
+      {view === "today" && (
+        <TodayView
+          events={selectedDayEvents}
+          allEvents={events}
+          people={people}
+          alerts={alerts.filter((alert) => alert.date === selectedDate)}
+          date={selectedDate}
+          setDate={setSelectedDate}
+          travelLegs={travelLegs}
+        />
+      )}
+
+      {view === "plan" && (
+        <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+          <PlanView
+            events={events}
+            people={people}
+            travelLegs={travelLegs}
+            activeId={activeId}
+            selectedDate={selectedDate}
+            setSelectedDate={setSelectedDate}
+          />
+        </DndContext>
+      )}
+
+      {view === "tickets" && <TicketsView events={events} onAttach={attachTicket} />}
+      {view === "map" && <MapView events={events} travelLegs={travelLegs} />}
+      {view === "people" && <PeopleView people={people} events={events} />}
+
+      <nav className="bottom-nav" aria-label="Glowne widoki">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}>
+              <Icon size={19} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </main>
+  );
+
+  function attachTicket(eventId: string, file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const href = String(reader.result || "");
+      setEvents((current) =>
+        current.map((event) =>
+          event.id === eventId
+            ? {
+                ...event,
+                fixed: true,
+                status: event.status === "optional" || event.status === "pending" ? "purchased" : event.status,
+                attachments: [
+                  ...event.attachments,
+                  {
+                    id: `local-${eventId}-${Date.now()}`,
+                    eventId,
+                    kind: file.type.includes("pdf") ? "pdf" : "screenshot",
+                    label: file.name,
+                    href,
+                    offlineReady: true,
+                  },
+                ],
+              }
+            : event,
+        ),
+      );
+      setToast("Bilet dodany do wydarzenia i zapisany offline.");
+    };
+    reader.readAsDataURL(file);
+  }
+}
+
+function TodayView({
+  events,
+  allEvents,
+  people,
+  alerts,
+  date,
+  setDate,
+  travelLegs,
+}: {
+  events: TripEvent[];
+  allEvents: TripEvent[];
+  people: Person[];
+  alerts: TripAlert[];
+  date: string;
+  setDate: (date: string) => void;
+  travelLegs: TravelLeg[];
+}) {
+  return (
+    <section className="view">
+      <DaySelector selectedDate={date} setSelectedDate={setDate} />
+      <div className="today-grid">
+        <section className="panel primary-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Plan dnia</p>
+              <h2>{labelForDate(date)}</h2>
+            </div>
+            <span className="count-pill">{events.length} punktow</span>
+          </div>
+          <div className="timeline">
+            {events.map((event, index) => {
+              const next = events[index + 1];
+              const leg = next ? getTravelLegForPair(travelLegs, event.id, next.id) : undefined;
+              return (
+                <div key={event.id}>
+                  <EventCard event={event} people={people} compact={false} />
+                  {leg && <TravelLegRow leg={leg} />}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <aside className="side-stack">
+          <AlertPanel alerts={alerts} />
+          <section className="panel">
+            <p className="eyebrow">Nastepny fixed</p>
+            <h3>{sortEvents(allEvents).find((event) => event.fixed && event.date >= date)?.title || "Brak"}</h3>
+            <p className="muted">Kupione wydarzenia sa blokowane w widoku drag-and-drop.</p>
+          </section>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+function PlanView({
+  events,
+  people,
+  travelLegs,
+  activeId,
+  selectedDate,
+  setSelectedDate,
+}: {
+  events: TripEvent[];
+  people: Person[];
+  travelLegs: TravelLeg[];
+  activeId: string | null;
+  selectedDate: string;
+  setSelectedDate: (date: string) => void;
+}) {
+  return (
+    <section className="view">
+      <div className="section-title">
+        <div>
+          <p className="eyebrow">Polar Flow style</p>
+          <h2>Przeciagaj elastyczne wydarzenia</h2>
+        </div>
+        <span className="legend"><Lock size={15} /> fixed = bilet/godzina</span>
+      </div>
+      <div className="week-board">
+        {tripDays.map((day) => (
+          <DayColumn
+            key={day.date}
+            day={day}
+            events={eventsForDay(events, day.date)}
+            people={people}
+            travelLegs={travelLegs}
+            activeId={activeId}
+            selected={selectedDate === day.date}
+            onSelect={() => setSelectedDate(day.date)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function DayColumn({
+  day,
+  events,
+  people,
+  travelLegs,
+  activeId,
+  selected,
+  onSelect,
+}: {
+  day: (typeof tripDays)[number];
+  events: TripEvent[];
+  people: Person[];
+  travelLegs: TravelLeg[];
+  activeId: string | null;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { isOver, setNodeRef } = useDroppable({ id: `day:${day.date}` });
+  return (
+    <section ref={setNodeRef} className={`day-column ${isOver ? "over" : ""} ${selected ? "selected" : ""}`}>
+      <button className="day-heading" onClick={onSelect}>
+        <strong>{day.label}</strong>
+        <span>{day.weekday}</span>
+      </button>
+      <div className="day-events">
+        {events.map((event, index) => {
+          const next = events[index + 1];
+          const leg = next ? getTravelLegForPair(travelLegs, event.id, next.id) : undefined;
+          return (
+            <div key={event.id}>
+              <DraggableEventCard event={event} people={people} activeId={activeId} />
+              {leg && <SmallLeg leg={leg} />}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function DraggableEventCard({ event, people, activeId }: { event: TripEvent; people: Person[]; activeId: string | null }) {
+  const { setNodeRef: setDropRef } = useDroppable({ id: event.id });
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: event.id,
+    disabled: event.fixed,
+  });
+  const style = { transform: CSS.Translate.toString(transform) };
+
+  return (
+    <div ref={setDropRef}>
+      <article
+        ref={setNodeRef}
+        style={style}
+        className={`event-card draggable ${event.fixed ? "fixed" : "movable"} ${isDragging || activeId === event.id ? "dragging" : ""}`}
+        {...listeners}
+        {...attributes}
+      >
+        <CardContent event={event} people={people} compact />
+      </article>
+    </div>
+  );
+}
+
+function EventCard({ event, people, compact }: { event: TripEvent; people: Person[]; compact: boolean }) {
+  return (
+    <article className={`event-card ${event.fixed ? "fixed" : "movable"}`}>
+      <CardContent event={event} people={people} compact={compact} />
+    </article>
+  );
+}
+
+function CardContent({ event, people, compact }: { event: TripEvent; people: Person[]; compact: boolean }) {
+  return (
+    <>
+      <div className="card-topline">
+        <span className={`type-chip ${event.type}`}>{typeLabel[event.type]}</span>
+        {event.fixed ? <Lock size={15} /> : <Route size={15} />}
+      </div>
+      <h3>{event.title}</h3>
+      <div className="meta-row">
+        {event.startTime && <span><Clock3 size={14} /> {event.startTime}</span>}
+        {event.locationName && <span><MapPin size={14} /> {event.locationName}</span>}
+      </div>
+      {!compact && event.notes && <p className="notes">{event.notes}</p>}
+      {!compact && <p className="muted"><UserRound size={14} /> {participantNames(event, people)}</p>}
+      <div className="card-footer">
+        <span className={`status ${event.status}`}>{event.status}</span>
+        {eventHasTicket(event) && <span className="ticket-mark"><FileText size={14} /> bilet</span>}
+      </div>
+    </>
+  );
+}
+
+function TicketsView({ events, onAttach }: { events: TripEvent[]; onAttach: (eventId: string, file: File) => void }) {
+  const [targetEventId, setTargetEventId] = useState(events.find((event) => !event.fixed)?.id || events[0]?.id || "");
+  const ticketed = events.flatMap((event) => event.attachments.map((attachment) => ({ event, attachment })));
+  return (
+    <section className="view">
+      <div className="section-title">
+        <div>
+          <p className="eyebrow">Vault offline</p>
+          <h2>Bilety i potwierdzenia</h2>
+        </div>
+      </div>
+      <section className="panel attach-panel">
+        <div>
+          <h3>Dodaj PDF albo screenshot</h3>
+          <p className="muted">Po dodaniu pliku wydarzenie zostanie zablokowane przed przenoszeniem.</p>
+        </div>
+        <select value={targetEventId} onChange={(event) => setTargetEventId(event.target.value)} aria-label="Wybierz wydarzenie">
+          {events.map((event) => (
+            <option key={event.id} value={event.id}>
+              {event.date} · {event.title}
+            </option>
+          ))}
+        </select>
+        <label className="soft-button file-button">
+          <Plus size={16} /> Dodaj plik
+          <input
+            type="file"
+            accept="application/pdf,image/*"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file && targetEventId) onAttach(targetEventId, file);
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
+      </section>
+      <div className="ticket-grid">
+        {ticketed.map(({ event, attachment }) => (
+          <a key={attachment.id} className="ticket-card" href={attachment.href} target="_blank">
+            <FileText />
+            <div>
+              <strong>{attachment.label}</strong>
+              <span>{event.title}</span>
+              <small>{attachment.kind} · {attachment.offlineReady ? "offline ready" : "online"}</small>
+            </div>
+          </a>
+        ))}
+      </div>
+      <section className="panel upload-panel">
+        <h3>Upload docelowy</h3>
+        <p>Formularz produkcyjny wysle PDF/screenshot do Google Drive, zapisze metadane w `AppAttachments` i automatycznie ustawi wydarzenie jako fixed.</p>
+      </section>
+    </section>
+  );
+}
+
+function MapView({ events, travelLegs }: { events: TripEvent[]; travelLegs: TravelLeg[] }) {
+  return (
+    <section className="view">
+      <div className="section-title">
+        <div>
+          <p className="eyebrow">Auto + Google Maps</p>
+          <h2>Przejazdy dnia</h2>
+        </div>
+      </div>
+      <div className="legs-list">
+        {travelLegs.map((leg) => {
+          const from = events.find((event) => event.id === leg.fromEventId);
+          const to = events.find((event) => event.id === leg.toEventId);
+          if (!from || !to) return null;
+          return (
+            <a key={leg.id} className="leg-card" href={leg.googleMapsUrl} target="_blank">
+              <Car />
+              <div>
+                <strong>{from.locationName || from.title} → {to.locationName || to.title}</strong>
+                <span>{formatMinutes(leg.estimatedDriveMinutes)} + bufor {formatMinutes(leg.bufferMinutes)}</span>
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function PeopleView({ people, events }: { people: Person[]; events: TripEvent[] }) {
+  return (
+    <section className="view">
+      <div className="section-title">
+        <div>
+          <p className="eyebrow">Plan osobisty</p>
+          <h2>Uczestniczki</h2>
+        </div>
+      </div>
+      <div className="people-grid">
+        {people.map((person) => {
+          const personalEvents = events.filter((event) => event.participants.includes(person.id));
+          return (
+            <article key={person.id} className="person-card" style={{ borderColor: person.color }}>
+              <h3>{person.name}</h3>
+              <p>{person.runs ? "Bierze udzial w biegu" : "Nie biegnie"}</p>
+              <p>{person.drinksWine ? "Degustacje OK" : "Nie pije wina"}</p>
+              <span>{personalEvents.length} wydarzen w planie</span>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function AlertPanel({ alerts }: { alerts: TripAlert[] }) {
+  return (
+    <section className="panel alert-panel">
+      <p className="eyebrow">Alerty</p>
+      <h3>{alerts.length ? `${alerts.length} rzeczy do pilnowania` : "Dzien wyglada czysto"}</h3>
+      <div className="alert-list">
+        {alerts.map((alert) => (
+          <div key={alert.id} className={`alert ${alert.level}`}>
+            <AlertTriangle size={16} />
+            <span>{alert.message}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function DaySelector({ selectedDate, setSelectedDate }: { selectedDate: string; setSelectedDate: (date: string) => void }) {
+  return (
+    <div className="day-selector">
+      {tripDays.map((day) => (
+        <button key={day.date} className={selectedDate === day.date ? "active" : ""} onClick={() => setSelectedDate(day.date)}>
+          <span>{day.weekday}</span>
+          <strong>{day.label}</strong>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TravelLegRow({ leg }: { leg: TravelLeg }) {
+  return (
+    <a className="travel-row" href={leg.googleMapsUrl} target="_blank">
+      <Car size={17} />
+      <span>{formatMinutes(leg.estimatedDriveMinutes)} autem</span>
+      <small>+ {formatMinutes(leg.bufferMinutes)} buforu</small>
+    </a>
+  );
+}
+
+function SmallLeg({ leg }: { leg: TravelLeg }) {
+  return (
+    <a className="small-leg" href={leg.googleMapsUrl} target="_blank">
+      <Car size={13} /> {formatMinutes(leg.estimatedDriveMinutes)}
+    </a>
+  );
+}
+
+function labelForDate(date: string) {
+  const day = tripDays.find((item) => item.date === date);
+  return day ? `${day.label} (${day.weekday})` : date;
+}
