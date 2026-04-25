@@ -1,6 +1,5 @@
-const CACHE_NAME = "francja-2026-v4";
+const CACHE_NAME = "francja-2026-v5";
 const STATIC_ASSETS = [
-  "/",
   "/manifest.json",
   "/icon.svg",
   "/tickets/chambord-horse-show.pdf",
@@ -24,6 +23,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   const isTicket = url.pathname.startsWith("/tickets/");
+  const isNavigation = event.request.mode === "navigate";
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
@@ -32,7 +32,9 @@ self.addEventListener("fetch", (event) => {
 
       try {
         const response = await fetch(event.request);
-        cache.put(event.request, response.clone());
+        if (!isNavigation) {
+          cache.put(event.request, response.clone());
+        }
         return response;
       } catch {
         if (cached) return cached;
