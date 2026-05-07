@@ -443,7 +443,7 @@ function CardContent({ event, people, compact }: { event: TripEvent; people: Per
       {responsiblePerson && <ResponsibleBadge person={responsiblePerson} compact={compact} />}
       <div className="card-footer">
         <span className={`status ${event.status}`}>{event.status}</span>
-        {eventHasTicket(event) && <span className="ticket-mark"><FileText size={14} /> bilet</span>}
+        {eventHasTicket(event) && <span className="ticket-mark"><FileText size={14} /> dokument</span>}
       </div>
     </>
   );
@@ -706,7 +706,10 @@ function mergeSeedMetadata(storedEvents: TripEvent[], seedEvents: TripEvent[]) {
         "lerne-start-10",
         "lerne-lodging-night-10",
         "lerne-start-11",
+        "car-rental-pickup",
+        "arrival-nantes",
         "tours-lodging",
+        "cadre-noir",
         "tours-start-12",
         "tours-lodging-night-12",
         "tours-start-13",

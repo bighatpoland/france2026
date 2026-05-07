@@ -1,10 +1,13 @@
-const CACHE_NAME = "francja-2026-v5";
+const CACHE_NAME = "francja-2026-v8";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/icon.svg",
   "/tickets/chambord-horse-show.pdf",
   "/tickets/villandry-zamek-bilety.pdf",
   "/tickets/rochemenier-confirmation.png",
+  "/tickets/cadre-noir-reservation-268352.txt",
+  "/tickets/cadre-noir-confirmation-268352.png",
+  "/tickets/car-rental-confirmation-45385799PL4.jpeg",
 ];
 
 self.addEventListener("install", (event) => {

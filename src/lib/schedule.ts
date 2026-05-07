@@ -24,7 +24,7 @@ export function getTravelLegForPair(legs: TravelLeg[], fromEventId: string, toEv
 }
 
 export function eventHasTicket(event: TripEvent) {
-  return event.attachments.some((attachment) => attachment.kind === "pdf" || attachment.kind === "screenshot");
+  return event.attachments.some((attachment) => attachment.kind === "pdf" || attachment.kind === "screenshot" || attachment.kind === "email");
 }
 
 export function participantNames(event: TripEvent, people: Person[]) {

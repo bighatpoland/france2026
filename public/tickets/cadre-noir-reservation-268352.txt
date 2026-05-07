@@ -1,0 +1,9 @@
+Rezerwacja zostala potwierdzona.
+Numer zamowienia: 268352.
+
+Wydarzenie: Cadre Noir de Saumur
+Data: 11 maja 2026
+Godzina: 15:00
+
+Oryginalna wiadomosc:
+Votre reservation a bien ete effectue, votre numero de commande est le 268352.
